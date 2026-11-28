@@ -23,12 +23,17 @@ architecture rtl of display_test_top is
     constant CELL_SIZE_C : positive := 20;
     constant BORDER_W_C  : natural  := 4;
 
-    -- This display test top has no game-state FSM yet. Keep the renderer
-    -- connected to an empty locked-cell grid and an inactive falling piece.
-    constant NO_ACTIVE_PIECE : std_logic_vector(2 downto 0) := EMPTY_CELL;
-    constant NO_ROTATION     : unsigned(1 downto 0)         := (others => '0');
+    -- This display test top has no game-state FSM yet. Keep the falling piece
+    -- inactive and grid_manager's write/clear controls idle; the locked-cell
+    -- grid therefore remains empty until a future FSM drives those controls.
+    constant NO_LOCK_EN      : std_logic                    := '0';
+    constant NO_CLEAR_BOARD  : std_logic                    := '0';
+    constant NO_CLEAR_LINES  : std_logic                    := '0';
+    constant NO_PIECE_ID     : std_logic_vector(2 downto 0) := EMPTY_CELL;
+    constant NO_ROT          : unsigned(1 downto 0)         := (others => '0');
     constant NO_POS_X        : signed(4 downto 0)           := (others => '0');
     constant NO_POS_Y        : signed(5 downto 0)           := (others => '0');
+    constant NO_ACTIVE_PIECE : std_logic_vector(2 downto 0) := EMPTY_CELL;
 
     signal clk_pix : std_logic;
     signal clk_5x  : std_logic;
@@ -44,6 +49,8 @@ architecture rtl of display_test_top is
     signal red     : std_logic_vector(7 downto 0);
     signal green   : std_logic_vector(7 downto 0);
     signal blue    : std_logic_vector(7 downto 0);
+
+    signal locked_grid : grid_t;
 
     signal hb_cnt  : unsigned(24 downto 0) := (others => '0');
 begin
@@ -86,10 +93,29 @@ begin
             pixel_y => pixel_y
         );
 
-    -- 3. Game Board Renderer
+    -- 3. Locked-cell grid storage
+    -- Uses the same pixel clock and synchronized reset as the timing/HDMI path.
+    -- Control inputs are idle until a game FSM is added.
+    u_grid : entity work.grid_manager
+        port map (
+            clk            => clk_pix,
+            rst            => rst,
+            clear_board    => NO_CLEAR_BOARD,
+            lock_en        => NO_LOCK_EN,
+            piece_id       => NO_PIECE_ID,
+            rot            => NO_ROT,
+            pos_x          => NO_POS_X,
+            pos_y          => NO_POS_Y,
+            clear_lines_en => NO_CLEAR_LINES,
+            clear_done     => open,
+            lines_cleared  => open,
+            grid_out       => locked_grid
+        );
+
+    -- 4. Game Board Renderer
     -- Reuses vga_timing scan coordinates and tetris_pkg cell definitions.
-    -- grid_in is EMPTY_GRID and the active piece is disabled because this top
-    -- level does not instantiate grid_manager or a game FSM yet.
+    -- The locked-cell grid comes from grid_manager; the active piece remains
+    -- disabled because this top level does not include a game FSM yet.
     u_board_renderer : entity work.game_board_renderer
         generic map (
             BOARD_X0  => BOARD_X0_C,
@@ -101,9 +127,9 @@ begin
             vde             => vde,
             pixel_x         => pixel_x,
             pixel_y         => pixel_y,
-            grid_in         => EMPTY_GRID,
+            grid_in         => locked_grid,
             active_piece_id => NO_ACTIVE_PIECE,
-            active_rot      => NO_ROTATION,
+            active_rot      => NO_ROT,
             active_pos_x    => NO_POS_X,
             active_pos_y    => NO_POS_Y,
             red             => red,
@@ -111,7 +137,7 @@ begin
             blue            => blue
         );
 
-    -- 4. HDMI Transmitter (TMDS + OSERDESE2 + OBUFDS)
+    -- 5. HDMI Transmitter (TMDS + OSERDESE2 + OBUFDS)
     u_hdmi : entity work.hdmi_tx
         port map (
             clk_pix       => clk_pix,
