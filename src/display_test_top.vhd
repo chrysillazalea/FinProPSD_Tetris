@@ -2,6 +2,8 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
+use work.tetris_pkg.all;
+
 entity display_test_top is
     port (
         sysclk        : in  std_logic;
@@ -15,12 +17,18 @@ entity display_test_top is
 end entity display_test_top;
 
 architecture rtl of display_test_top is
-    -- Board layout on 640x480 screen: 10x20 cells, each 20x20 pixels -> 200x400 px
-    constant BOARD_X0 : integer := 220;
-    constant BOARD_X1 : integer := 420;
-    constant BOARD_Y0 : integer := 40;
-    constant BOARD_Y1 : integer := 440;
-    constant BORDER_W : integer := 4;
+    -- Board geometry passed to the reusable renderer.
+    constant BOARD_X0_C  : integer  := 220;
+    constant BOARD_Y0_C  : integer  := 40;
+    constant CELL_SIZE_C : positive := 20;
+    constant BORDER_W_C  : natural  := 4;
+
+    -- This display test top has no game-state FSM yet. Keep the renderer
+    -- connected to an empty locked-cell grid and an inactive falling piece.
+    constant NO_ACTIVE_PIECE : std_logic_vector(2 downto 0) := EMPTY_CELL;
+    constant NO_ROTATION     : unsigned(1 downto 0)         := (others => '0');
+    constant NO_POS_X        : signed(4 downto 0)           := (others => '0');
+    constant NO_POS_Y        : signed(5 downto 0)           := (others => '0');
 
     signal clk_pix : std_logic;
     signal clk_5x  : std_logic;
@@ -78,68 +86,30 @@ begin
             pixel_y => pixel_y
         );
 
-    -- 3. Test Pattern Renderer: 10x20 Tetris Grid + Sample Colored Blocks
-    process(vde, pixel_x, pixel_y)
-        variable px    : integer;
-        variable py    : integer;
-        variable rel_x : integer;
-        variable rel_y : integer;
-        variable col   : integer;
-        variable row   : integer;
-        variable sub_x : integer;
-        variable sub_y : integer;
-    begin
-        red   <= x"10";
-        green <= x"14";
-        blue  <= x"24"; -- Dark navy background
-
-        if vde = '1' then
-            px := to_integer(pixel_x);
-            py := to_integer(pixel_y);
-
-            if (px >= BOARD_X0 and px < BOARD_X1) and (py >= BOARD_Y0 and py < BOARD_Y1) then
-                rel_x := px - BOARD_X0;
-                rel_y := py - BOARD_Y0;
-                col   := rel_x / 20;
-                row   := rel_y / 20;
-                sub_x := rel_x mod 20;
-                sub_y := rel_y mod 20;
-
-                if sub_x = 0 or sub_y = 0 then
-                    -- Subtle grid lines
-                    red   <= x"28";
-                    green <= x"2C";
-                    blue  <= x"3C";
-                elsif (row = 19 and col >= 0 and col <= 3) then
-                    -- Sample I-piece (Cyan) at bottom-left
-                    red <= x"00"; green <= x"F0"; blue <= x"F0";
-                elsif ((row = 18 or row = 19) and (col = 4 or col = 5)) then
-                    -- Sample O-piece (Yellow)
-                    red <= x"F0"; green <= x"F0"; blue <= x"00";
-                elsif ((row = 19 and col >= 7 and col <= 9) or (row = 18 and col = 8)) then
-                    -- Sample T-piece (Purple)
-                    red <= x"A0"; green <= x"00"; blue <= x"F0";
-                elsif (row = 2 and col >= 3 and col <= 6) then
-                    -- Sample falling piece near top (Orange)
-                    red <= x"F0"; green <= x"A0"; blue <= x"00";
-                else
-                    -- Empty board cell
-                    red <= x"08"; green <= x"0A"; blue <= x"12";
-                end if;
-
-            elsif (px >= BOARD_X0 - BORDER_W and px < BOARD_X1 + BORDER_W) and
-                  (py >= BOARD_Y0 - BORDER_W and py < BOARD_Y1 + BORDER_W) then
-                -- White board border
-                red   <= x"E0";
-                green <= x"E0";
-                blue  <= x"E0";
-            end if;
-        else
-            red   <= x"00";
-            green <= x"00";
-            blue  <= x"00";
-        end if;
-    end process;
+    -- 3. Game Board Renderer
+    -- Reuses vga_timing scan coordinates and tetris_pkg cell definitions.
+    -- grid_in is EMPTY_GRID and the active piece is disabled because this top
+    -- level does not instantiate grid_manager or a game FSM yet.
+    u_board_renderer : entity work.game_board_renderer
+        generic map (
+            BOARD_X0  => BOARD_X0_C,
+            BOARD_Y0  => BOARD_Y0_C,
+            CELL_SIZE => CELL_SIZE_C,
+            BORDER_W  => BORDER_W_C
+        )
+        port map (
+            vde             => vde,
+            pixel_x         => pixel_x,
+            pixel_y         => pixel_y,
+            grid_in         => EMPTY_GRID,
+            active_piece_id => NO_ACTIVE_PIECE,
+            active_rot      => NO_ROTATION,
+            active_pos_x    => NO_POS_X,
+            active_pos_y    => NO_POS_Y,
+            red             => red,
+            green           => green,
+            blue            => blue
+        );
 
     -- 4. HDMI Transmitter (TMDS + OSERDESE2 + OBUFDS)
     u_hdmi : entity work.hdmi_tx
