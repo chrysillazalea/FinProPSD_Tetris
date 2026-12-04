@@ -35,6 +35,15 @@ architecture rtl of display_test_top is
     signal pixel_x : unsigned(9 downto 0);
     signal pixel_y : unsigned(9 downto 0);
 
+    signal board_red   : std_logic_vector(7 downto 0);
+    signal board_green : std_logic_vector(7 downto 0);
+    signal board_blue  : std_logic_vector(7 downto 0);
+
+    signal hud_active : std_logic;
+    signal hud_red    : std_logic_vector(7 downto 0);
+    signal hud_green  : std_logic_vector(7 downto 0);
+    signal hud_blue   : std_logic_vector(7 downto 0);
+
     signal red     : std_logic_vector(7 downto 0);
     signal green   : std_logic_vector(7 downto 0);
     signal blue    : std_logic_vector(7 downto 0);
@@ -44,8 +53,9 @@ architecture rtl of display_test_top is
     -- Gameplay control and state
     signal btn_pulse : std_logic_vector(3 downto 0);
 
-    signal piece_id : std_logic_vector(2 downto 0);
-    signal next_en  : std_logic;
+    signal piece_id   : std_logic_vector(2 downto 0);
+    signal next_piece : std_logic_vector(2 downto 0);
+    signal next_en    : std_logic;
 
     signal lock_en        : std_logic;
     signal lock_piece_id  : std_logic_vector(2 downto 0);
@@ -125,7 +135,7 @@ begin
             rst        => rst,
             next_en    => next_en,
             piece_out  => piece_id,
-            next_piece => open
+            next_piece => next_piece
         );
 
     -- 5. Game Controller
@@ -195,12 +205,34 @@ begin
             active_rot      => active_rot,
             active_pos_x    => active_pos_x,
             active_pos_y    => active_pos_y,
-            red             => red,
-            green           => green,
-            blue            => blue
+            red             => board_red,
+            green           => board_green,
+            blue            => board_blue
         );
 
-    -- 8. HDMI Transmitter (TMDS + OSERDESE2 + OBUFDS)
+    -- 8. HUD Renderer (Next Piece, Score, Level, Game Over overlay)
+    -- score_bcd and level_bcd use default values until score_manager is added.
+    u_hud_renderer : entity work.hud_renderer
+        port map (
+            vde        => vde,
+            pixel_x    => pixel_x,
+            pixel_y    => pixel_y,
+            next_piece => next_piece,
+            score_bcd  => x"0000",
+            level_bcd  => x"1",
+            game_over  => game_over,
+            hud_active => hud_active,
+            red        => hud_red,
+            green      => hud_green,
+            blue       => hud_blue
+        );
+
+    -- Composite HUD overlay on top of the game board
+    red   <= hud_red   when hud_active = '1' else board_red;
+    green <= hud_green when hud_active = '1' else board_green;
+    blue  <= hud_blue  when hud_active = '1' else board_blue;
+
+    -- 9. HDMI Transmitter (TMDS + OSERDESE2 + OBUFDS)
     u_hdmi : entity work.hdmi_tx
         port map (
             clk_pix       => clk_pix,

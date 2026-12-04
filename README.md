@@ -27,6 +27,7 @@ Final Project Perancangan Sistem Digital (PSD): implementasi game Tetris pakai V
 │   ├── collision_check.vhd
 │   ├── grid_manager.vhd
 │   ├── game_board_renderer.vhd
+│   ├── hud_renderer.vhd
 │   └── tetris_controller.vhd
 └── sim/
     ├── clk_gen_tb.vhd
@@ -38,6 +39,7 @@ Final Project Perancangan Sistem Digital (PSD): implementasi game Tetris pakai V
     ├── collision_check_tb.vhd
     ├── grid_manager_tb.vhd
     ├── game_board_renderer_tb.vhd
+    ├── hud_renderer_tb.vhd
     └── tetris_controller_tb.vhd
 ```
 
@@ -57,6 +59,7 @@ Final Project Perancangan Sistem Digital (PSD): implementasi game Tetris pakai V
 - `collision_check.vhd` : cek tabrakan dengan dinding, lantai, dan blok di grid
 - `grid_manager.vhd` : lock bidak ke grid 10x20 dan line clearing
 - `game_board_renderer.vhd` : render grid terkunci, border, grid line, dan falling piece ke sinyal RGB
+- `hud_renderer.vhd` : render panel HUD (Next Piece preview, Score, Level) dan banner overlay Game Over
 - `tetris_controller.vhd` : FSM gameplay untuk spawn, gerak, rotasi, hard drop, lock, line clear, dan top-out
 
 ## Arsitektur Gameplay Terintegrasi
@@ -67,7 +70,7 @@ Final Project Perancangan Sistem Digital (PSD): implementasi game Tetris pakai V
 2. `tetris_controller` memakai pulse tombol untuk menggerakkan dan memutar falling piece, serta memvalidasi setiap langkah lewat `collision_check`.
 3. `tetromino_gen` menyuplai `piece_id` berikutnya; `tetris_controller` memberi pulse `next_en` saat spawn.
 4. Saat piece terkunci, `tetris_controller` mengirim `lock_en` dan data posisi/rotasi ke `grid_manager`, lalu menjalankan handshake `clear_lines_en`/`clear_done` untuk line clearing.
-5. `game_board_renderer` menggabungkan `grid_out` dari `grid_manager` dengan overlay falling piece dari `tetris_controller`, kemudian mengirim RGB ke `hdmi_tx` melalui timing VGA yang sudah ada.
+5. `game_board_renderer` menggabungkan `grid_out` dari `grid_manager` dengan overlay falling piece dari `tetris_controller`, lalu `hud_renderer` menambahkan overlay Next Piece, Score, Level, dan banner Game Over sebelum dikirim ke `hdmi_tx` melalui timing VGA yang sudah ada.
 6. LED0 tetap menandakan MMCM lock. LED1 berkedip sebagai heartbeat dan menyala terus saat `game_over`.
 
 ### Mapping Tombol
