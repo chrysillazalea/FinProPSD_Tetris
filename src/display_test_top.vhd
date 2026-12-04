@@ -8,6 +8,7 @@ entity display_test_top is
     port (
         sysclk        : in  std_logic;
         sw            : in  std_logic_vector(0 downto 0);
+        btn           : in  std_logic_vector(3 downto 0);
         led           : out std_logic_vector(1 downto 0);
         hdmi_tx_clk_p : out std_logic;
         hdmi_tx_clk_n : out std_logic;
@@ -22,18 +23,6 @@ architecture rtl of display_test_top is
     constant BOARD_Y0_C  : integer  := 40;
     constant CELL_SIZE_C : positive := 20;
     constant BORDER_W_C  : natural  := 4;
-
-    -- This display test top has no game-state FSM yet. Keep the falling piece
-    -- inactive and grid_manager's write/clear controls idle; the locked-cell
-    -- grid therefore remains empty until a future FSM drives those controls.
-    constant NO_LOCK_EN      : std_logic                    := '0';
-    constant NO_CLEAR_BOARD  : std_logic                    := '0';
-    constant NO_CLEAR_LINES  : std_logic                    := '0';
-    constant NO_PIECE_ID     : std_logic_vector(2 downto 0) := EMPTY_CELL;
-    constant NO_ROT          : unsigned(1 downto 0)         := (others => '0');
-    constant NO_POS_X        : signed(4 downto 0)           := (others => '0');
-    constant NO_POS_Y        : signed(5 downto 0)           := (others => '0');
-    constant NO_ACTIVE_PIECE : std_logic_vector(2 downto 0) := EMPTY_CELL;
 
     signal clk_pix : std_logic;
     signal clk_5x  : std_logic;
@@ -51,6 +40,27 @@ architecture rtl of display_test_top is
     signal blue    : std_logic_vector(7 downto 0);
 
     signal locked_grid : grid_t;
+
+    -- Gameplay control and state
+    signal btn_pulse : std_logic_vector(3 downto 0);
+
+    signal piece_id : std_logic_vector(2 downto 0);
+    signal next_en  : std_logic;
+
+    signal lock_en        : std_logic;
+    signal lock_piece_id  : std_logic_vector(2 downto 0);
+    signal lock_rot       : unsigned(1 downto 0);
+    signal lock_pos_x     : signed(4 downto 0);
+    signal lock_pos_y     : signed(5 downto 0);
+    signal clear_lines_en : std_logic;
+    signal clear_done     : std_logic;
+
+    signal active_piece_id : std_logic_vector(2 downto 0);
+    signal active_rot      : unsigned(1 downto 0);
+    signal active_pos_x    : signed(4 downto 0);
+    signal active_pos_y    : signed(5 downto 0);
+
+    signal game_over : std_logic;
 
     signal hb_cnt  : unsigned(24 downto 0) := (others => '0');
 begin
@@ -79,7 +89,8 @@ begin
     end process;
 
     led(0) <= locked;
-    led(1) <= hb_cnt(24);
+    -- Blink normally; hold LED1 steady while the game is over.
+    led(1) <= game_over or hb_cnt(24);
 
     -- 2. Video Timing Controller (640x480 @ 60Hz)
     u_timing : entity work.vga_timing
@@ -93,29 +104,81 @@ begin
             pixel_y => pixel_y
         );
 
-    -- 3. Locked-cell grid storage
+    -- 3. Button Controller
+    -- Synchronizes and debounces the four active-high push buttons, then
+    -- produces one-cycle pulses for the game controller.
+    u_buttons : entity work.btn_controller
+        port map (
+            clk       => clk_pix,
+            rst       => rst,
+            btn_in    => btn,
+            btn_level => open,
+            btn_pulse => btn_pulse
+        );
+
+    -- 4. Tetromino Generator
+    -- The controller pulses next_en when it spawns a piece; the generator
+    -- advances its current/next piece registers on that pulse.
+    u_piece_gen : entity work.tetromino_gen
+        port map (
+            clk        => clk_pix,
+            rst        => rst,
+            next_en    => next_en,
+            piece_out  => piece_id,
+            next_piece => open
+        );
+
+    -- 5. Game Controller
+    -- Owns the falling-piece pose, validates moves through collision_check,
+    -- and drives the grid manager lock/clear handshake.
+    u_controller : entity work.tetris_controller
+        port map (
+            clk             => clk_pix,
+            rst             => rst,
+            move_left       => btn_pulse(0),
+            move_right      => btn_pulse(1),
+            rotate_cw       => btn_pulse(2),
+            hard_drop       => btn_pulse(3),
+            piece_id        => piece_id,
+            next_en         => next_en,
+            grid_in         => locked_grid,
+            lock_en         => lock_en,
+            lock_piece_id   => lock_piece_id,
+            lock_rot        => lock_rot,
+            lock_pos_x      => lock_pos_x,
+            lock_pos_y      => lock_pos_y,
+            clear_lines_en  => clear_lines_en,
+            clear_done      => clear_done,
+            active_piece_id => active_piece_id,
+            active_rot      => active_rot,
+            active_pos_x    => active_pos_x,
+            active_pos_y    => active_pos_y,
+            game_over       => game_over
+        );
+
+    -- 6. Locked-cell grid storage
     -- Uses the same pixel clock and synchronized reset as the timing/HDMI path.
-    -- Control inputs are idle until a game FSM is added.
+    -- clear_board stays inactive; SW0 reset clears the board through rst.
     u_grid : entity work.grid_manager
         port map (
             clk            => clk_pix,
             rst            => rst,
-            clear_board    => NO_CLEAR_BOARD,
-            lock_en        => NO_LOCK_EN,
-            piece_id       => NO_PIECE_ID,
-            rot            => NO_ROT,
-            pos_x          => NO_POS_X,
-            pos_y          => NO_POS_Y,
-            clear_lines_en => NO_CLEAR_LINES,
-            clear_done     => open,
+            clear_board    => '0',
+            lock_en        => lock_en,
+            piece_id       => lock_piece_id,
+            rot            => lock_rot,
+            pos_x          => lock_pos_x,
+            pos_y          => lock_pos_y,
+            clear_lines_en => clear_lines_en,
+            clear_done     => clear_done,
             lines_cleared  => open,
             grid_out       => locked_grid
         );
 
-    -- 4. Game Board Renderer
+    -- 7. Game Board Renderer
     -- Reuses vga_timing scan coordinates and tetris_pkg cell definitions.
-    -- The locked-cell grid comes from grid_manager; the active piece remains
-    -- disabled because this top level does not include a game FSM yet.
+    -- The locked grid comes from grid_manager; the controller supplies the
+    -- falling-piece overlay.
     u_board_renderer : entity work.game_board_renderer
         generic map (
             BOARD_X0  => BOARD_X0_C,
@@ -128,16 +191,16 @@ begin
             pixel_x         => pixel_x,
             pixel_y         => pixel_y,
             grid_in         => locked_grid,
-            active_piece_id => NO_ACTIVE_PIECE,
-            active_rot      => NO_ROT,
-            active_pos_x    => NO_POS_X,
-            active_pos_y    => NO_POS_Y,
+            active_piece_id => active_piece_id,
+            active_rot      => active_rot,
+            active_pos_x    => active_pos_x,
+            active_pos_y    => active_pos_y,
             red             => red,
             green           => green,
             blue            => blue
         );
 
-    -- 5. HDMI Transmitter (TMDS + OSERDESE2 + OBUFDS)
+    -- 8. HDMI Transmitter (TMDS + OSERDESE2 + OBUFDS)
     u_hdmi : entity work.hdmi_tx
         port map (
             clk_pix       => clk_pix,

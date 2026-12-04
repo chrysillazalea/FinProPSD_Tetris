@@ -7,7 +7,7 @@ Final Project Perancangan Sistem Digital (PSD): implementasi game Tetris pakai V
 - Board: Digilent Zybo Z7-10 (`xc7z010clg400-1`)
 - Tool: Xilinx / AMD Vivado
 - Bahasa: VHDL
-- I/O yang dipakai: HDMI TX, 4 Push Button (`BTN0`-`BTN3`), Slide Switch (`SW0`-`SW3`)
+- I/O yang dipakai: HDMI TX, 4 Push Button (`BTN0`-`BTN3`), Slide Switch (`SW0` untuk reset)
 
 ## Struktur Folder
 
@@ -25,7 +25,9 @@ Final Project Perancangan Sistem Digital (PSD): implementasi game Tetris pakai V
 │   ├── tetris_pkg.vhd
 │   ├── tetromino_gen.vhd
 │   ├── collision_check.vhd
-│   └── grid_manager.vhd
+│   ├── grid_manager.vhd
+│   ├── game_board_renderer.vhd
+│   └── tetris_controller.vhd
 └── sim/
     ├── clk_gen_tb.vhd
     ├── vga_timing_tb.vhd
@@ -34,7 +36,9 @@ Final Project Perancangan Sistem Digital (PSD): implementasi game Tetris pakai V
     ├── btn_controller_tb.vhd
     ├── tetromino_gen_tb.vhd
     ├── collision_check_tb.vhd
-    └── grid_manager_tb.vhd
+    ├── grid_manager_tb.vhd
+    ├── game_board_renderer_tb.vhd
+    └── tetris_controller_tb.vhd
 ```
 
 ## Modul yang Sudah Dibuat
@@ -44,7 +48,7 @@ Final Project Perancangan Sistem Digital (PSD): implementasi game Tetris pakai V
 - `vga_timing.vhd` : timing generator 640x480 @ 60Hz
 - `tmds_encoder.vhd` : encoder DVI 8b/10b TMDS
 - `hdmi_tx.vhd` : serializer HDMI (`OSERDESE2` + `OBUFDS`)
-- `display_test_top.vhd` : top-level test pattern grid Tetris via HDMI
+- `display_test_top.vhd` : top-level game Tetris terintegrasi dengan output HDMI
 
 **Input & Core Logic**
 - `btn_controller.vhd` : synchronizer, debouncer, dan edge detector untuk 4 tombol
@@ -52,6 +56,30 @@ Final Project Perancangan Sistem Digital (PSD): implementasi game Tetris pakai V
 - `tetromino_gen.vhd` : random piece generator pakai 16-bit LFSR
 - `collision_check.vhd` : cek tabrakan dengan dinding, lantai, dan blok di grid
 - `grid_manager.vhd` : lock bidak ke grid 10x20 dan line clearing
+- `game_board_renderer.vhd` : render grid terkunci, border, grid line, dan falling piece ke sinyal RGB
+- `tetris_controller.vhd` : FSM gameplay untuk spawn, gerak, rotasi, hard drop, lock, line clear, dan top-out
+
+## Arsitektur Gameplay Terintegrasi
+
+`display_test_top.vhd` menghubungkan seluruh modul gameplay pada clock `clk_pix` dan reset sinkron yang sama:
+
+1. `btn_controller` melakukan sinkronisasi, debounce, dan edge detection pada `btn(3 downto 0)`, lalu menghasilkan pulse satu cycle.
+2. `tetris_controller` memakai pulse tombol untuk menggerakkan dan memutar falling piece, serta memvalidasi setiap langkah lewat `collision_check`.
+3. `tetromino_gen` menyuplai `piece_id` berikutnya; `tetris_controller` memberi pulse `next_en` saat spawn.
+4. Saat piece terkunci, `tetris_controller` mengirim `lock_en` dan data posisi/rotasi ke `grid_manager`, lalu menjalankan handshake `clear_lines_en`/`clear_done` untuk line clearing.
+5. `game_board_renderer` menggabungkan `grid_out` dari `grid_manager` dengan overlay falling piece dari `tetris_controller`, kemudian mengirim RGB ke `hdmi_tx` melalui timing VGA yang sudah ada.
+6. LED0 tetap menandakan MMCM lock. LED1 berkedip sebagai heartbeat dan menyala terus saat `game_over`.
+
+### Mapping Tombol
+
+| Tombol | Pin | Fungsi |
+|---|---|---|
+| `btn[0]` / BTN0 | K18 | Geser kiri (`move_left`) |
+| `btn[1]` / BTN1 | P16 | Geser kanan (`move_right`) |
+| `btn[2]` / BTN2 | K19 | Rotasi searah jarum jam (`rotate_cw`) |
+| `btn[3]` / BTN3 | Y16 | Hard drop |
+
+`sw[0]` / SW0 tetap berfungsi sebagai reset aktif-high. Board dikosongkan melalui reset tersebut; input `clear_board` pada `grid_manager` sengaja ditahan tidak aktif.
 
 ## Cara Pakai di Vivado
 
