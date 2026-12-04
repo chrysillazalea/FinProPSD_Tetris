@@ -89,7 +89,8 @@ begin
             assert actual = expected
                 report "FAIL (" & check_name & "): pixel (" & integer'image(px) &
                        "," & integer'image(py) & ") expected " &
-                       to_hstring(expected) & ", got " & to_hstring(actual)
+                       integer'image(to_integer(unsigned(expected))) & ", got " &
+                       integer'image(to_integer(unsigned(actual)))
                 severity failure;
         end procedure;
 
@@ -150,8 +151,9 @@ begin
         check_cell("horizontal grid line over O cell", 5, 4, 8, 0, COLOR_GRID_LINE_C);
         check_cell("horizontal grid line over empty cell", 4, 4, 8, 0, COLOR_GRID_LINE_C);
 
-        -- 5. First/last board pixels are inside the board. They are grid-line
-        --    pixels because row=0/col=0 corresponds to sub_x=0/sub_y=0.
+        -- 5. First/last board pixels are inside the board. The top-left pixel
+        --    has sub_x=0/sub_y=0, so it is a grid-line pixel. The bottom-right
+        --    pixel has sub_x=19/sub_y=19, so it is the interior of an empty cell.
         check_rgb("board top-left corner",
                   BOARD_X0_C,
                   BOARD_Y0_C,
@@ -159,7 +161,7 @@ begin
         check_rgb("board bottom-right corner",
                   BOARD_X0_C + BOARD_COLS * CELL_SIZE_C - 1,
                   BOARD_Y0_C + BOARD_ROWS * CELL_SIZE_C - 1,
-                  COLOR_GRID_LINE_C);
+                  COLOR_EMPTY_CELL_C);
 
         -- 6. Border immediately outside the board.
         check_rgb("left border",

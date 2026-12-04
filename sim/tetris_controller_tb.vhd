@@ -241,6 +241,8 @@ begin
         rst_gm <= '0';
         wait until rising_edge(clk);
         start_game("001");
+        wait until rising_edge(clk);  -- ST_SPAWN_CHECK -> ST_FALL
+        wait for 1 ns;
 
         pulse_right;
         assert to_integer(active_x) = 4
@@ -274,6 +276,8 @@ begin
         rst_gm <= '0';
         wait until rising_edge(clk);
         start_game("010");  -- O piece
+        wait until rising_edge(clk);  -- ST_SPAWN_CHECK -> ST_FALL
+        wait for 1 ns;
 
         pulse_drop;
         wait until lock_en = '1' for CLK_PERIOD * 100;
@@ -293,7 +297,8 @@ begin
         assert gm_grid(18)(4) = "010" and gm_grid(19)(5) = "010"
             report "FAIL(lock): grid_manager did not store the locked piece" severity failure;
 
-        wait until clear_lines_en = '1' for CLK_PERIOD * 20;
+        -- ST_CLEAR asserts clear_lines_en on the edge above, so it is already
+        -- high here; do not wait for another event on the signal.
         assert clear_lines_en = '1'
             report "FAIL(clear): clear_lines_en never pulsed after lock" severity failure;
         wait until gm_clear_done = '1' for CLK_PERIOD * 500;
@@ -314,6 +319,8 @@ begin
         setup_lock("001", "00", 4, 18);  -- row 19, cols 4..7
         setup_lock("010", "00", 6, 18);  -- rows 18..19, cols 7..8
         start_game("001");               -- I piece
+        wait until rising_edge(clk);     -- ST_SPAWN_CHECK -> ST_FALL
+        wait for 1 ns;
 
         pulse_rot;                       -- vertical I, shape col 2
         for i in 1 to 4 loop
@@ -332,7 +339,7 @@ begin
             report "FAIL(line): vertical I should rest on rows 16..19" severity failure;
 
         wait until rising_edge(clk);
-        wait until clear_lines_en = '1' for CLK_PERIOD * 20;
+        wait for 1 ns;
         assert clear_lines_en = '1'
             report "FAIL(line): clear_lines_en not pulsed" severity failure;
         wait until gm_clear_done = '1' for CLK_PERIOD * 500;
