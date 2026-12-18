@@ -60,6 +60,9 @@ entity tetris_controller is
         active_pos_x    : out signed(4 downto 0);
         active_pos_y    : out signed(5 downto 0);
 
+        -- Optional level input for gravity speed scaling (1..9).
+        level_in : in unsigned(3 downto 0) := to_unsigned(1, 4);
+
         -- Status
         game_over : out std_logic
     );
@@ -101,10 +104,47 @@ architecture rtl of tetris_controller is
     signal col_rot   : std_logic;
     signal col_down  : std_logic;
 
-    signal grav_tick : std_logic;
+    function scale_gravity(base : positive; pct : positive) return positive is
+        variable res : integer;
+    begin
+        if base >= 100 then
+            res := (base / 100) * pct;
+        else
+            res := (base * pct) / 100;
+        end if;
+        if res < 1 then
+            return 1;
+        else
+            return res;
+        end if;
+    end function;
+
+    constant GRAV_LVL1 : positive := GRAVITY_CYCLES;
+    constant GRAV_LVL2 : positive := scale_gravity(GRAVITY_CYCLES, 80);
+    constant GRAV_LVL3 : positive := scale_gravity(GRAVITY_CYCLES, 65);
+    constant GRAV_LVL4 : positive := scale_gravity(GRAVITY_CYCLES, 50);
+    constant GRAV_LVL5 : positive := scale_gravity(GRAVITY_CYCLES, 40);
+    constant GRAV_LVL6 : positive := scale_gravity(GRAVITY_CYCLES, 30);
+    constant GRAV_LVL7 : positive := scale_gravity(GRAVITY_CYCLES, 22);
+    constant GRAV_LVL8 : positive := scale_gravity(GRAVITY_CYCLES, 16);
+    constant GRAV_LVL9 : positive := scale_gravity(GRAVITY_CYCLES, 12);
+
+    signal grav_limit : integer range 1 to GRAVITY_CYCLES := GRAVITY_CYCLES;
+    signal grav_tick  : std_logic;
 begin
 
-    grav_tick <= '1' when (grav_cnt = GRAVITY_CYCLES - 1) else '0';
+    with level_in select grav_limit <=
+        GRAV_LVL2 when "0010",
+        GRAV_LVL3 when "0011",
+        GRAV_LVL4 when "0100",
+        GRAV_LVL5 when "0101",
+        GRAV_LVL6 when "0110",
+        GRAV_LVL7 when "0111",
+        GRAV_LVL8 when "1000",
+        GRAV_LVL9 when "1001",
+        GRAV_LVL1 when others;
+
+    grav_tick <= '1' when (grav_cnt >= grav_limit - 1) else '0';
 
     left_x  <= cur_x - 1;
     right_x <= cur_x + 1;

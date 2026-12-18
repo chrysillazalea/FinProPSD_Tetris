@@ -28,6 +28,7 @@ Final Project Perancangan Sistem Digital (PSD): implementasi game Tetris pakai V
 │   ├── grid_manager.vhd
 │   ├── game_board_renderer.vhd
 │   ├── hud_renderer.vhd
+│   ├── score_manager.vhd
 │   └── tetris_controller.vhd
 └── sim/
     ├── clk_gen_tb.vhd
@@ -40,6 +41,7 @@ Final Project Perancangan Sistem Digital (PSD): implementasi game Tetris pakai V
     ├── grid_manager_tb.vhd
     ├── game_board_renderer_tb.vhd
     ├── hud_renderer_tb.vhd
+    ├── score_manager_tb.vhd
     └── tetris_controller_tb.vhd
 ```
 
@@ -60,7 +62,8 @@ Final Project Perancangan Sistem Digital (PSD): implementasi game Tetris pakai V
 - `grid_manager.vhd` : lock bidak ke grid 10x20 dan line clearing
 - `game_board_renderer.vhd` : render grid terkunci, border, grid line, dan falling piece ke sinyal RGB
 - `hud_renderer.vhd` : render panel HUD (Next Piece preview, Score, Level) dan banner overlay Game Over
-- `tetris_controller.vhd` : FSM gameplay untuk spawn, gerak, rotasi, hard drop, lock, line clear, dan top-out
+- `score_manager.vhd` : penghitung skor BCD 4 digit (0000–9999) dan level 1–9 berdasarkan jumlah baris yang terhapus
+- `tetris_controller.vhd` : FSM gameplay untuk spawn, gerak, rotasi, hard drop, lock, line clear, kecepatan jatuh per level, dan top-out
 
 ## Arsitektur Gameplay Terintegrasi
 
@@ -68,10 +71,11 @@ Final Project Perancangan Sistem Digital (PSD): implementasi game Tetris pakai V
 
 1. `btn_controller` melakukan sinkronisasi, debounce, dan edge detection pada `btn(3 downto 0)`, lalu menghasilkan pulse satu cycle.
 2. `tetris_controller` memakai pulse tombol untuk menggerakkan dan memutar falling piece, serta memvalidasi setiap langkah lewat `collision_check`.
-3. `tetromino_gen` menyuplai `piece_id` berikutnya; `tetris_controller` memberi pulse `next_en` saat spawn.
+3. `tetromino_gen` menyuplai `piece_id` berikutnya; `tetris_controller` langsung meng-latch dan memberi pulse `next_en` saat spawn, sehingga selama bidak jatuh `piece_id` sekaligus menjadi preview *Next Piece* di HUD.
 4. Saat piece terkunci, `tetris_controller` mengirim `lock_en` dan data posisi/rotasi ke `grid_manager`, lalu menjalankan handshake `clear_lines_en`/`clear_done` untuk line clearing.
-5. `game_board_renderer` menggabungkan `grid_out` dari `grid_manager` dengan overlay falling piece dari `tetris_controller`, lalu `hud_renderer` menambahkan overlay Next Piece, Score, Level, dan banner Game Over sebelum dikirim ke `hdmi_tx` melalui timing VGA yang sudah ada.
-6. LED0 tetap menandakan MMCM lock. LED1 berkedip sebagai heartbeat dan menyala terus saat `game_over`.
+5. `score_manager` menerima pulse `clear_done` dan `lines_cleared` (1=+100, 2=+300, 3=+500, 4=+800; level naik tiap 10 baris hingga level 9) untuk memperbarui `score_bcd` dan `level_bcd` (yang juga mempercepat gravitasi di `tetris_controller`).
+6. `game_board_renderer` menggabungkan `grid_out` dari `grid_manager` dengan overlay falling piece dari `tetris_controller`, lalu `hud_renderer` menambahkan overlay Next Piece, Score, Level, dan banner Game Over sebelum dikirim ke `hdmi_tx` melalui timing VGA yang sudah ada.
+7. LED0 tetap menandakan MMCM lock. LED1 berkedip sebagai heartbeat dan menyala terus saat `game_over`.
 
 ### Mapping Tombol
 

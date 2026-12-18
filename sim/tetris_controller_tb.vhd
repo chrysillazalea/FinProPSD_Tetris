@@ -57,6 +57,7 @@ architecture sim of tetris_controller_tb is
     signal active_rot : unsigned(1 downto 0);
     signal active_x   : signed(4 downto 0);
     signal active_y   : signed(5 downto 0);
+    signal level_in   : unsigned(3 downto 0) := to_unsigned(1, 4);
     signal game_over  : std_logic;
 begin
 
@@ -120,6 +121,7 @@ begin
             active_rot      => active_rot,
             active_pos_x    => active_x,
             active_pos_y    => active_y,
+            level_in        => level_in,
             game_over       => game_over
         );
 
@@ -376,7 +378,24 @@ begin
         assert lock_en = '0' and clear_lines_en = '0'
             report "FAIL(topout): controller issued commands after top-out" severity failure;
 
-        report "PASS: tetris_controller spawn, gravity, movement, collision rejection, rotation, hard drop, lock, line clear and top-out verified!" severity note;
+        -- 7. Level gravity scaling: level 4 drops at 50% of GRAV_SIM (25 cycles).
+        level_in <= to_unsigned(4, 4);
+        reset_all;
+        rst_gm <= '0';
+        wait until rising_edge(clk);
+        start_game("010");
+        for i in 1 to (GRAV_SIM / 2) loop
+            wait until rising_edge(clk);
+        end loop;
+        wait for 1 ns;
+        assert to_integer(active_y) = 0
+            report "FAIL(level): piece dropped earlier than level 4 period" severity failure;
+        wait until rising_edge(clk);
+        wait for 1 ns;
+        assert to_integer(active_y) = 1
+            report "FAIL(level): piece did not drop at level 4 period" severity failure;
+
+        report "PASS: tetris_controller spawn, gravity, movement, collision rejection, rotation, hard drop, lock, line clear, top-out and level scaling verified!" severity note;
         sim_done <= true;
         wait;
     end process;

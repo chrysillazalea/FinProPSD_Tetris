@@ -53,9 +53,8 @@ architecture rtl of display_test_top is
     -- Gameplay control and state
     signal btn_pulse : std_logic_vector(3 downto 0);
 
-    signal piece_id   : std_logic_vector(2 downto 0);
-    signal next_piece : std_logic_vector(2 downto 0);
-    signal next_en    : std_logic;
+    signal piece_id : std_logic_vector(2 downto 0);
+    signal next_en  : std_logic;
 
     signal lock_en        : std_logic;
     signal lock_piece_id  : std_logic_vector(2 downto 0);
@@ -64,6 +63,10 @@ architecture rtl of display_test_top is
     signal lock_pos_y     : signed(5 downto 0);
     signal clear_lines_en : std_logic;
     signal clear_done     : std_logic;
+    signal lines_cleared  : unsigned(2 downto 0);
+
+    signal score_bcd : std_logic_vector(15 downto 0);
+    signal level_bcd : std_logic_vector(3 downto 0);
 
     signal active_piece_id : std_logic_vector(2 downto 0);
     signal active_rot      : unsigned(1 downto 0);
@@ -127,15 +130,15 @@ begin
         );
 
     -- 4. Tetromino Generator
-    -- The controller pulses next_en when it spawns a piece; the generator
-    -- advances its current/next piece registers on that pulse.
+    -- The controller latches piece_out and pulses next_en during ST_SPAWN, so
+    -- while a piece is falling piece_out already holds the next piece to spawn.
     u_piece_gen : entity work.tetromino_gen
         port map (
             clk        => clk_pix,
             rst        => rst,
             next_en    => next_en,
             piece_out  => piece_id,
-            next_piece => next_piece
+            next_piece => open
         );
 
     -- 5. Game Controller
@@ -163,6 +166,7 @@ begin
             active_rot      => active_rot,
             active_pos_x    => active_pos_x,
             active_pos_y    => active_pos_y,
+            level_in        => unsigned(level_bcd),
             game_over       => game_over
         );
 
@@ -181,11 +185,22 @@ begin
             pos_y          => lock_pos_y,
             clear_lines_en => clear_lines_en,
             clear_done     => clear_done,
-            lines_cleared  => open,
+            lines_cleared  => lines_cleared,
             grid_out       => locked_grid
         );
 
-    -- 7. Game Board Renderer
+    -- 7. Score & Level Manager (BCD outputs for HUD and level speed scaling)
+    u_score : entity work.score_manager
+        port map (
+            clk           => clk_pix,
+            rst           => rst,
+            clear_done    => clear_done,
+            lines_cleared => lines_cleared,
+            score_bcd     => score_bcd,
+            level_bcd     => level_bcd
+        );
+
+    -- 8. Game Board Renderer
     -- Reuses vga_timing scan coordinates and tetris_pkg cell definitions.
     -- The locked grid comes from grid_manager; the controller supplies the
     -- falling-piece overlay.
@@ -210,16 +225,17 @@ begin
             blue            => board_blue
         );
 
-    -- 8. HUD Renderer (Next Piece, Score, Level, Game Over overlay)
-    -- score_bcd and level_bcd use default values until score_manager is added.
+    -- 9. HUD Renderer (Next Piece, Score, Level, Game Over overlay)
+    -- Feed piece_id (not u_piece_gen.next_piece) because u_controller advances
+    -- the generator right after latching the falling piece at ST_SPAWN.
     u_hud_renderer : entity work.hud_renderer
         port map (
             vde        => vde,
             pixel_x    => pixel_x,
             pixel_y    => pixel_y,
-            next_piece => next_piece,
-            score_bcd  => x"0000",
-            level_bcd  => x"1",
+            next_piece => piece_id,
+            score_bcd  => score_bcd,
+            level_bcd  => level_bcd,
             game_over  => game_over,
             hud_active => hud_active,
             red        => hud_red,
@@ -232,7 +248,7 @@ begin
     green <= hud_green when hud_active = '1' else board_green;
     blue  <= hud_blue  when hud_active = '1' else board_blue;
 
-    -- 9. HDMI Transmitter (TMDS + OSERDESE2 + OBUFDS)
+    -- 10. HDMI Transmitter (TMDS + OSERDESE2 + OBUFDS)
     u_hdmi : entity work.hdmi_tx
         port map (
             clk_pix       => clk_pix,
